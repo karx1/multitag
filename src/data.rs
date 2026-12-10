@@ -27,6 +27,22 @@ pub struct Picture {
     pub mime_type: String,
 }
 
+/// Comments
+#[derive(Clone, Debug)]
+pub struct Comments(pub Vec<KeyValue>);
+
+#[derive(Clone, Debug)]
+pub struct KeyValue {
+    pub key: String,
+    pub value: String,
+}
+
+impl ToString for KeyValue {
+    fn to_string(&self) -> String {
+        format!("{}={}", self.key, self.value)
+    }
+}
+
 impl From<Id3Picture> for Picture {
     fn from(value: Id3Picture) -> Self {
         Self {
