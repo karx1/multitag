@@ -27,21 +27,19 @@ pub struct Picture {
     pub mime_type: String,
 }
 
-/// Comments
+/// Comment containing arbitrary text data.
+///
+/// Each internal format contains different specifications about which ID comments are written to.
+/// | format | ID              | source                                                 |
+/// | ------ | --------------- | ------------------------------------------------------ |
+/// | id3    | `COMM` or `COM` | https://id3.org/id3v2.4.0-frames                       |
+/// | vorbis | `COMMENT`       | https://www.xiph.org/vorbis/doc/v-comment.html         |
+/// | MPEG-4 | `@cmt`          | https://atomicparsley.sourceforge.net/mpeg-4files.html |
 #[derive(Clone, Debug)]
-pub struct Comments(pub Vec<KeyValue>);
-
-#[derive(Clone, Debug)]
-pub struct KeyValue {
-    pub key: String,
-    pub value: String,
-}
-
-impl ToString for KeyValue {
-    fn to_string(&self) -> String {
-        format!("{}={}", self.key, self.value)
-    }
-}
+pub struct Comment(pub String);
+pub(crate) const ID3_COMM: &'static str = "COMM";
+pub(crate) const ID3_COM: &'static str = "COM";
+pub(crate) const VORBIS_COMMENT_TAG: &'static str = "COMMENT";
 
 impl From<Id3Picture> for Picture {
     fn from(value: Id3Picture) -> Self {

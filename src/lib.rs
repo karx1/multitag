@@ -3,11 +3,13 @@
 pub mod data;
 
 use data::{Album, Picture, Timestamp};
+use id3::Frame;
 use id3::Tag as Id3InternalTag;
 use id3::TagLike;
 use metaflac::Tag as FlacInternalTag;
 use mp4ameta::Tag as Mp4InternalTag;
 use oggmeta::Tag as OggInternalTag;
+use opusmeta::LowercaseString;
 use opusmeta::Tag as OpusInternalTag;
 use std::convert::Into;
 use std::fmt::Display;
@@ -18,8 +20,10 @@ use std::path::Path;
 use std::str::FromStr;
 use std::string::ToString;
 
-use crate::data::Comments;
-use crate::data::KeyValue;
+use crate::data::Comment;
+use crate::data::ID3_COM;
+use crate::data::ID3_COMM;
+use crate::data::VORBIS_COMMENT_TAG;
 
 /// Error type.
 ///
@@ -863,185 +867,109 @@ impl Tag {
         }
     }
 
-    /// Get comments
-    pub fn get_comments(&self) -> Comments {
+    /// Get comments.
+    pub fn get_comments(&self) -> Vec<Comment> {
         match self {
-            Tag::Id3Tag { inner } => Comments(
-                inner
-                    .comments()
-                    .map(|comment| KeyValue {
-                        key: comment.description.to_string(),
-                        value: comment.text.to_string(),
-                    })
-                    .collect(),
-            ),
-            Tag::VorbisFlacTag { inner } => inner
-                .vorbis_comments()
-                .map(|comments| {
-                    Comments(
-                        comments
-                            .comments
-                            .iter()
-                            .map(|(key, values)| {
-                                values.iter().map(|value| KeyValue {
-                                    key: key.to_string(),
-                                    value: value.to_string(),
-                                })
-                            })
-                            .flatten()
-                            .collect::<Vec<_>>(),
-                    )
+            Tag::Id3Tag { inner } => inner
+                .frames()
+                .filter(|frame| {
+                    frame.id() == ID3_COMM || frame.id() == ID3_COMM || frame.id() == ID3_COM
                 })
-                .unwrap_or_else(|| Comments(Vec::new())),
-            Tag::Mp4Tag { inner } => Comments(
-                inner
-                    .comments()
-                    .map(|comment| {
-                        let parts = comment.split("=").collect::<Vec<_>>();
-                        match parts.len() {
-                            0 => KeyValue {
-                                key: String::new(),
-                                value: String::new(),
-                            },
-                            1 => KeyValue {
-                                key: String::new(),
-                                value: parts[0].to_string(),
-                            },
-                            2 => KeyValue {
-                                key: parts[0].to_string(),
-                                value: parts[1].to_string(),
-                            },
-                            _ => KeyValue {
-                                key: String::new(),
-                                value: parts.join("="),
-                            },
-                        }
-                    })
-                    .collect::<Vec<_>>(),
-            ),
-            Tag::OpusTag { inner } => Comments(
-                inner
-                    .iter_comments()
-                    .map(|(key, values)| {
-                        values.into_iter().map(|value| KeyValue {
-                            key: key.to_string(),
-                            value: value.to_string(),
-                        })
-                    })
-                    .flatten()
-                    .collect::<Vec<_>>(),
-            ),
-            Tag::OggTag { inner } => Comments(
-                inner
-                    .comments
-                    .iter()
-                    .map(|(key, values)| {
-                        values.iter().map(|value| KeyValue {
-                            key: key.to_string(),
-                            value: value.to_string(),
-                        })
-                    })
-                    .flatten()
-                    .collect::<Vec<_>>(),
-            ),
+                .map(|frame| {
+                    frame
+                        .content()
+                        .comment()
+                        .map(|comment| comment.text.as_str())
+                        .or_else(|| frame.content().text())
+                })
+                .flatten()
+                .map(|value| Comment(value.to_string()))
+                .collect::<Vec<_>>(),
+            Tag::VorbisFlacTag { inner } => inner
+                .get_vorbis(VORBIS_COMMENT_TAG)
+                .map(|value| value.map(|value| Comment(value.to_string())).collect())
+                .unwrap_or_default(),
+            Tag::Mp4Tag { inner } => inner
+                .comments()
+                .map(|value| Comment(value.to_string()))
+                .collect(),
+            Tag::OpusTag { inner } => inner
+                .get(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG))
+                .map(|value| {
+                    value
+                        .into_iter()
+                        .map(|value| Comment(value.clone()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            Tag::OggTag { inner } => inner
+                .comments
+                .get(VORBIS_COMMENT_TAG)
+                .map(|value| {
+                    value
+                        .into_iter()
+                        .map(|value| Comment(value.clone()))
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 
-    /// Adds a comment with the specified key and value.
-    /// If the format doesn't support key-value pairs, it will be formatted naively into {key}={value}
-    pub fn add_comment(&mut self, key_value: KeyValue) {
+    /// Adds a comment with the specified value.
+    pub fn add_comment(&mut self, value: String) {
         match self {
             Tag::Id3Tag { inner } => {
-                inner.add_frame(id3::frame::Comment {
-                    lang: String::new(),
-                    description: key_value.key,
-                    text: key_value.value,
-                });
+                inner.add_frame(Frame::with_content(
+                    ID3_COMM,
+                    id3::Content::Comment(id3::frame::Comment {
+                        lang: "".into(),
+                        description: "".into(),
+                        text: value,
+                    }),
+                ));
             }
             Tag::VorbisFlacTag { inner } => {
-                let values = match inner.vorbis_comments_mut().get(&key_value.key) {
-                    Some(existing) => {
-                        let mut existing = existing.clone();
-                        existing.push(key_value.value);
-                        existing
-                    }
-                    None => vec![key_value.value],
-                };
-                inner.vorbis_comments_mut().set(key_value.key, values);
-            }
-            Tag::Mp4Tag { inner } => {
-                inner.add_comment(key_value.to_string());
-            }
-            Tag::OpusTag { inner } => {
-                inner.add_one(key_value.key.into(), key_value.value);
-            }
-            Tag::OggTag { inner } => {
                 inner
+                    .vorbis_comments_mut()
                     .comments
-                    .entry(key_value.key)
+                    .entry(VORBIS_COMMENT_TAG.to_string())
                     .or_default()
-                    .push(key_value.value);
-            }
-        }
-    }
-
-    /// Removes any comments with the given key.
-    /// If the format stores values (not key-value pairs) this will remove matching values.
-    pub fn remove_comment(&mut self, key: String) {
-        match self {
-            Tag::Id3Tag { inner } => {
-                inner.remove(key.as_str());
-            }
-            Tag::VorbisFlacTag { inner } => {
-                inner.vorbis_comments_mut().remove(&key);
+                    .push(value);
             }
             Tag::Mp4Tag { inner } => {
-                let comments = inner
-                    .comments()
-                    .filter(|comment| *comment != key.as_str())
-                    .map(|comment| comment.to_string())
-                    .collect::<Vec<_>>();
-                inner.set_comments(comments);
+                inner.add_comment(value);
             }
             Tag::OpusTag { inner } => {
-                inner.remove_entries(&key.into());
+                inner.add_one(LowercaseString::new_from_str(VORBIS_COMMENT_TAG), value);
             }
             Tag::OggTag { inner } => {
-                inner.comments.remove(&key);
+                inner
+                    .comments
+                    .entry(VORBIS_COMMENT_TAG.to_string())
+                    .or_default()
+                    .push(value);
             }
         }
     }
 
     /// Removes all comments.
-    /// For formats that join comments with other tags, this will remove all tags.
     pub fn remove_comments(&mut self) {
         match self {
             Tag::Id3Tag { inner } => {
-                for (description, text) in inner
-                    .comments()
-                    .map(|comment| (comment.description.clone(), comment.text.clone()))
-                    .collect::<Vec<_>>()
-                {
-                    inner.remove_comment(Some(&description), Some(&text));
-                }
+                inner.remove(ID3_COMM);
+                inner.remove(ID3_COM);
             }
             Tag::VorbisFlacTag { inner } => {
-                inner.remove_blocks(metaflac::BlockType::VorbisComment);
+                inner.remove_vorbis(VORBIS_COMMENT_TAG);
             }
             Tag::Mp4Tag { inner } => {
                 inner.remove_comments();
             }
             Tag::OpusTag { inner } => {
-                for comment in inner
-                    .iter_comments()
-                    .map(|comment| comment.0.to_string())
-                    .collect::<Vec<_>>()
-                {
-                    inner.remove_entries(&comment.into());
-                }
+                inner.remove_entries(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG));
             }
             Tag::OggTag { inner } => {
-                inner.comments.clear();
+                inner.comments.remove(VORBIS_COMMENT_TAG);
             }
         }
     }
