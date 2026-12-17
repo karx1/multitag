@@ -18,7 +18,7 @@ fn main() {
         assert!(tag
             .get_comments()
             .pop()
-            .is_some_and(|comment| comment.0 == value));
+            .is_some_and(|comment| comment == value));
 
         tag.remove_comments();
         assert!(tag.get_comments().is_empty());

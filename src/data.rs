@@ -10,10 +10,7 @@ use mp4ameta::Img as Mp4Picture;
 use mp4ameta::ImgFmt as Mp4ImageFmt;
 use oggmeta::Picture as OggPicture;
 use opusmeta::picture::Picture as OpusPicture;
-use opusmeta::LowercaseString;
-use std::borrow::Cow;
 use std::str::FromStr;
-use std::sync::LazyLock;
 
 /// Represents the album that a song is part of.
 #[derive(Clone, Debug, Default)]
@@ -30,29 +27,10 @@ pub struct Picture {
     pub mime_type: String,
 }
 
-/// Comment containing arbitrary text data.
-///
-/// Each internal format contains different specifications about which ID comments are written to.
-/// | format | ID              | source                                                 |
-/// | ------ | --------------- | ------------------------------------------------------ |
-/// | id3    | `COMM` or `COM` | https://id3.org/id3v2.4.0-frames                       |
-/// | vorbis | `COMMENT`       | https://www.xiph.org/vorbis/doc/v-comment.html         |
-/// | MPEG-4 | `@cmt`          | https://atomicparsley.sourceforge.net/mpeg-4files.html |
-#[derive(Clone, Debug)]
-pub struct Comment<'a>(pub Cow<'a, str>);
-
 pub(crate) const ID3_COMM: &'static str = "COMM";
 pub(crate) const ID3_COM: &'static str = "COM";
 pub(crate) const VORBIS_COMMENT_TAG: &'static str = "COMMENT";
-// prevents duplicate allocations or lowercase check
-pub(crate) static LOWER_VORBIS_COMMENT_TAG: LazyLock<LowercaseString> =
-    LazyLock::new(|| LowercaseString::new_from_str("comment"));
-
-impl ToString for Comment<'_> {
-    fn to_string(&self) -> String {
-        self.0.to_string()
-    }
-}
+pub(crate) const VORBIS_COMMENT_TAG_LOWER: &'static str = "comment";
 
 impl From<Id3Picture> for Picture {
     fn from(value: Id3Picture) -> Self {

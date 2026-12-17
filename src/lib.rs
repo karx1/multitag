@@ -9,7 +9,9 @@ use id3::TagLike;
 use metaflac::Tag as FlacInternalTag;
 use mp4ameta::Tag as Mp4InternalTag;
 use oggmeta::Tag as OggInternalTag;
+use opusmeta::LowercaseString;
 use opusmeta::Tag as OpusInternalTag;
+use std::borrow::Cow;
 use std::convert::Into;
 use std::fmt::Display;
 use std::fs::{File, OpenOptions};
@@ -19,11 +21,10 @@ use std::path::Path;
 use std::str::FromStr;
 use std::string::ToString;
 
-use crate::data::Comment;
 use crate::data::ID3_COM;
 use crate::data::ID3_COMM;
-use crate::data::LOWER_VORBIS_COMMENT_TAG;
 use crate::data::VORBIS_COMMENT_TAG;
+use crate::data::VORBIS_COMMENT_TAG_LOWER;
 
 /// Error type.
 ///
@@ -867,8 +868,15 @@ impl Tag {
         }
     }
 
-    /// Get comments.
-    pub fn get_comments(&self) -> Vec<Comment<'_>> {
+    /// Gets a Comment containing arbitrary text data.
+    ///
+    /// Each internal format contains different specifications about which ID comments are written to.
+    /// | format | ID              | source                                                 |
+    /// | ------ | --------------- | ------------------------------------------------------ |
+    /// | id3    | `COMM` or `COM` | https://id3.org/id3v2.4.0-frames                       |
+    /// | vorbis | `COMMENT`       | https://www.xiph.org/vorbis/doc/v-comment.html         |
+    /// | MPEG-4 | `@cmt`          | https://atomicparsley.sourceforge.net/mpeg-4files.html |
+    pub fn get_comments(&self) -> Vec<Cow<'_, str>> {
         match self {
             Tag::Id3Tag { inner } => inner
                 .frames()
@@ -881,24 +889,21 @@ impl Tag {
                         .or_else(|| frame.content().text())
                 })
                 .flatten()
-                .map(|value| Comment(value.into()))
+                .map(|value| value.into())
                 .collect::<Vec<_>>(),
             Tag::VorbisFlacTag { inner } => inner
                 .get_vorbis(VORBIS_COMMENT_TAG)
-                .map(|value| value.map(|value| Comment(value.into())).collect())
+                .map(|value| value.map(|value| value.into()).collect())
                 .unwrap_or_default(),
-            Tag::Mp4Tag { inner } => inner
-                .comments()
-                .map(|value| Comment(value.into()))
-                .collect(),
+            Tag::Mp4Tag { inner } => inner.comments().map(|value| value.into()).collect(),
             Tag::OpusTag { inner } => inner
-                .get(&LOWER_VORBIS_COMMENT_TAG)
-                .map(|value| value.iter().map(|value| Comment(value.into())).collect())
+                .get(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER))
+                .map(|value| value.iter().map(|value| value.into()).collect())
                 .unwrap_or_default(),
             Tag::OggTag { inner } => inner
                 .comments
                 .get(VORBIS_COMMENT_TAG)
-                .map(|value| value.iter().map(|value| Comment(value.into())).collect())
+                .map(|value| value.iter().map(|value| value.into()).collect())
                 .unwrap_or_default(),
         }
     }
@@ -928,8 +933,10 @@ impl Tag {
                 inner.add_comment(value);
             }
             Tag::OpusTag { inner } => {
-                // this method requires an owned `LowercaseString`
-                inner.add_one(LOWER_VORBIS_COMMENT_TAG.clone(), value);
+                inner.add_one(
+                    LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER),
+                    value,
+                );
             }
             Tag::OggTag { inner } => {
                 inner
@@ -955,7 +962,7 @@ impl Tag {
                 inner.remove_comments();
             }
             Tag::OpusTag { inner } => {
-                inner.remove_entries(&LOWER_VORBIS_COMMENT_TAG);
+                inner.remove_entries(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER));
             }
             Tag::OggTag { inner } => {
                 inner.comments.remove(VORBIS_COMMENT_TAG);
