@@ -3,12 +3,15 @@
 pub mod data;
 
 use data::{Album, Picture, Timestamp};
+use id3::Frame;
 use id3::Tag as Id3InternalTag;
 use id3::TagLike;
 use metaflac::Tag as FlacInternalTag;
 use mp4ameta::Tag as Mp4InternalTag;
 use oggmeta::Tag as OggInternalTag;
+use opusmeta::LowercaseString;
 use opusmeta::Tag as OpusInternalTag;
+use std::borrow::Cow;
 use std::convert::Into;
 use std::fmt::Display;
 use std::fs::{File, OpenOptions};
@@ -17,6 +20,11 @@ use std::io::{Read, Seek, Write};
 use std::path::Path;
 use std::str::FromStr;
 use std::string::ToString;
+
+use crate::data::ID3_COM;
+use crate::data::ID3_COMM;
+use crate::data::VORBIS_COMMENT_TAG;
+use crate::data::VORBIS_COMMENT_TAG_LOWER;
 
 /// Error type.
 ///
@@ -856,6 +864,109 @@ impl Tag {
             }
             Self::OggTag { inner } => {
                 inner.comments.remove("LYRICS");
+            }
+        }
+    }
+
+    /// Gets a Comment containing arbitrary text data.
+    ///
+    /// # Format-specific
+    /// Each internal format contains different specifications about which ID comments are written to.
+    /// | format | ID              | source                                                 |
+    /// | ------ | --------------- | ------------------------------------------------------ |
+    /// | id3    | `COMM` or `COM` | https://id3.org/id3v2.4.0-frames                       |
+    /// | vorbis | `COMMENT`       | https://www.xiph.org/vorbis/doc/v-comment.html         |
+    /// | MPEG-4 | `@cmt`          | https://atomicparsley.sourceforge.net/mpeg-4files.html |
+    #[must_use]
+    pub fn get_comments(&self) -> Vec<Cow<'_, str>> {
+        match self {
+            Tag::Id3Tag { inner } => inner
+                .frames()
+                .filter(|frame| frame.id() == ID3_COMM || frame.id() == ID3_COM)
+                .filter_map(|frame| {
+                    frame
+                        .content()
+                        .comment()
+                        .map(|comment| comment.text.as_str())
+                        .or_else(|| frame.content().text())
+                })
+                .map(Into::into)
+                .collect::<Vec<_>>(),
+            Tag::VorbisFlacTag { inner } => inner
+                .get_vorbis(VORBIS_COMMENT_TAG)
+                .map(|value| value.map(Into::into).collect())
+                .unwrap_or_default(),
+            Tag::Mp4Tag { inner } => inner.comments().map(Into::into).collect(),
+            Tag::OpusTag { inner } => inner
+                .get(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER))
+                .map(|value| value.iter().map(Into::into).collect())
+                .unwrap_or_default(),
+            Tag::OggTag { inner } => inner
+                .comments
+                .get(VORBIS_COMMENT_TAG)
+                .map(|value| value.iter().map(Into::into).collect())
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Adds a comment with the specified value.
+    pub fn add_comment(&mut self, value: String) {
+        match self {
+            Tag::Id3Tag { inner } => {
+                inner.add_frame(Frame::with_content(
+                    ID3_COMM,
+                    id3::Content::Comment(id3::frame::Comment {
+                        lang: String::new(),
+                        description: String::new(),
+                        text: value,
+                    }),
+                ));
+            }
+            Tag::VorbisFlacTag { inner } => {
+                inner
+                    .vorbis_comments_mut()
+                    .comments
+                    .entry(VORBIS_COMMENT_TAG.to_string())
+                    .or_default()
+                    .push(value);
+            }
+            Tag::Mp4Tag { inner } => {
+                inner.add_comment(value);
+            }
+            Tag::OpusTag { inner } => {
+                inner.add_one(
+                    LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER),
+                    value,
+                );
+            }
+            Tag::OggTag { inner } => {
+                inner
+                    .comments
+                    .entry(VORBIS_COMMENT_TAG.to_string())
+                    .or_default()
+                    .push(value);
+            }
+        }
+    }
+
+    /// Removes all comments.
+    pub fn remove_comments(&mut self) {
+        match self {
+            Tag::Id3Tag { inner } => {
+                inner.remove(ID3_COMM);
+                inner.remove(ID3_COM);
+            }
+            Tag::VorbisFlacTag { inner } => {
+                inner.remove_vorbis(VORBIS_COMMENT_TAG);
+            }
+            Tag::Mp4Tag { inner } => {
+                inner.remove_comments();
+            }
+            Tag::OpusTag { inner } => {
+                inner.remove_entries(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER));
+            }
+            Tag::OggTag { inner } => {
+                inner.comments.remove(VORBIS_COMMENT_TAG);
             }
         }
     }
