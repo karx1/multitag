@@ -870,40 +870,41 @@ impl Tag {
 
     /// Gets a Comment containing arbitrary text data.
     ///
+    /// # Format-specific
     /// Each internal format contains different specifications about which ID comments are written to.
     /// | format | ID              | source                                                 |
     /// | ------ | --------------- | ------------------------------------------------------ |
     /// | id3    | `COMM` or `COM` | https://id3.org/id3v2.4.0-frames                       |
     /// | vorbis | `COMMENT`       | https://www.xiph.org/vorbis/doc/v-comment.html         |
     /// | MPEG-4 | `@cmt`          | https://atomicparsley.sourceforge.net/mpeg-4files.html |
+    #[must_use]
     pub fn get_comments(&self) -> Vec<Cow<'_, str>> {
         match self {
             Tag::Id3Tag { inner } => inner
                 .frames()
                 .filter(|frame| frame.id() == ID3_COMM || frame.id() == ID3_COM)
-                .map(|frame| {
+                .filter_map(|frame| {
                     frame
                         .content()
                         .comment()
                         .map(|comment| comment.text.as_str())
                         .or_else(|| frame.content().text())
                 })
-                .flatten()
-                .map(|value| value.into())
+                .map(Into::into)
                 .collect::<Vec<_>>(),
             Tag::VorbisFlacTag { inner } => inner
                 .get_vorbis(VORBIS_COMMENT_TAG)
-                .map(|value| value.map(|value| value.into()).collect())
+                .map(|value| value.map(Into::into).collect())
                 .unwrap_or_default(),
-            Tag::Mp4Tag { inner } => inner.comments().map(|value| value.into()).collect(),
+            Tag::Mp4Tag { inner } => inner.comments().map(Into::into).collect(),
             Tag::OpusTag { inner } => inner
                 .get(&LowercaseString::new_from_str(VORBIS_COMMENT_TAG_LOWER))
-                .map(|value| value.iter().map(|value| value.into()).collect())
+                .map(|value| value.iter().map(Into::into).collect())
                 .unwrap_or_default(),
             Tag::OggTag { inner } => inner
                 .comments
                 .get(VORBIS_COMMENT_TAG)
-                .map(|value| value.iter().map(|value| value.into()).collect())
+                .map(|value| value.iter().map(Into::into).collect())
                 .unwrap_or_default(),
         }
     }
@@ -915,8 +916,8 @@ impl Tag {
                 inner.add_frame(Frame::with_content(
                     ID3_COMM,
                     id3::Content::Comment(id3::frame::Comment {
-                        lang: "".into(),
-                        description: "".into(),
+                        lang: String::new(),
+                        description: String::new(),
                         text: value,
                     }),
                 ));

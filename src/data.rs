@@ -27,10 +27,10 @@ pub struct Picture {
     pub mime_type: String,
 }
 
-pub(crate) const ID3_COMM: &'static str = "COMM";
-pub(crate) const ID3_COM: &'static str = "COM";
-pub(crate) const VORBIS_COMMENT_TAG: &'static str = "COMMENT";
-pub(crate) const VORBIS_COMMENT_TAG_LOWER: &'static str = "comment";
+pub(crate) const ID3_COMM: &str = "COMM";
+pub(crate) const ID3_COM: &str = "COM";
+pub(crate) const VORBIS_COMMENT_TAG: &str = "COMMENT";
+pub(crate) const VORBIS_COMMENT_TAG_LOWER: &str = "comment";
 
 impl From<Id3Picture> for Picture {
     fn from(value: Id3Picture) -> Self {
